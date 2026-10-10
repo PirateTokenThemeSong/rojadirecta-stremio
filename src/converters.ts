@@ -1,0 +1,161 @@
+import { proxyStream } from "./proxy.ts";
+import { buildLocalProxyUrl } from "./localProxy.ts";
+import { extractStream, isStreamLive, type ExtractedStream } from "./extractors.ts";
+import { error, info } from "./logger.ts";
+import { PUBLIC_URL } from "./config.ts";
+import type { Event, Stream } from "./types.ts";
+
+// Resolve the origin the *player* should use to reach our local proxy.
+//  - PUBLIC_URL (explicit, e.g. https://tunnel.example.dev) wins — use this
+//    when Stremio runs on another device (phone/TV) so the stream URLs point
+//    at a host that device can actually reach, over HTTPS.
+//  - Otherwise mirror the scheme/host the addon request arrived on (this is the
+//    host Stremio already proved it can talk to for manifest/catalog).
+function proxyOrigin(reqOrigin: string): string {
+  if (PUBLIC_URL) return PUBLIC_URL.replace(/\/+$/, "");
+  return reqOrigin;
+}
+
+interface StreamResponse {
+  url: string;
+  title: string;
+  name: string;
+  behaviorHints: {
+    notWebReady: boolean;
+    bingeGroup: string;
+  };
+  subtitles: [];
+}
+
+export function createMeta(event: Event) {
+  return {
+    id: event.id,
+    type: "tv",
+    name: event.name,
+    sport: event.sport,
+    poster: `https://www.rojadirecta.eu/static/roja.jpg`,
+    background: "https://www.rojadirecta.eu/static/logo.gif",
+    logo: "https://www.rojadirecta.eu/static/roja.jpg",
+    description: `${event.sport} - ${event.name} - ${new Date(event.time).toLocaleTimeString()}`,
+    releaseInfo: event.time,
+    genres: [event.sport],
+  };
+}
+
+function streamTitle(stream: Stream): string {
+  return `${langShortcodeToFlag(stream.language)} (${stream.quality}kbps)`;
+}
+
+function streamName(stream: Stream): string {
+  return stream.name;
+}
+
+function langShortcodeToFlag(lang: string): string {
+  const langMap = {
+    it: "🇮🇹",
+    en: "🇬🇧",
+    es: "🇪🇸",
+    fr: "🇫🇷",
+    de: "🇩🇪",
+    pt: "🇵🇹",
+    ru: "🇷🇺",
+    pl: "🇵🇱",
+    nl: "🇳🇱",
+    hu: "🇭🇺",
+    tr: "🇹🇷",
+    ar: "🇸🇦",
+    ja: "🇯🇵",
+    zh: "🇨🇳",
+  };
+  return langMap[lang as keyof typeof langMap] || "🏳️‍🌈";
+}
+
+const PROXY_CHECK_TIMEOUT = 6000;
+
+// Some upstream CDNs block the proxy's egress IP or only listen on
+// non-standard ports (e.g. :8443) the proxy can't reach. For those we must
+// hand the raw URL to the client so its own player fetches it directly.
+async function proxiedReachable(proxiedUrl: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROXY_CHECK_TIMEOUT);
+  try {
+    const res = await fetch(proxiedUrl, {
+      method: "GET",
+      redirect: "follow",
+      signal: controller.signal,
+    });
+    return res.status < 400;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function extractDirectStream(
+  event: Event,
+  stream: Stream,
+  origin: string,
+): Promise<StreamResponse[]> {
+  const out: StreamResponse[] = [];
+  try {
+    const extracted = await extractStream(stream.url);
+
+    const direct = extracted.filter((s: ExtractedStream) => s.isDirect);
+
+    // Return every extracted stream that is actually live, so we surface all
+    // available working sources instead of just one. Dead (expired token)
+    // playlists are filtered out.
+    for (const candidate of direct) {
+      const live = await isStreamLive(candidate.url, candidate.referer);
+      if (!live) {
+        info("stream", `skipped dead stream ${candidate.url}`);
+        continue;
+      }
+      const proxied = proxyStream(candidate.url, candidate.referer);
+      let url: string;
+      if (await proxiedReachable(proxied)) {
+        // External proxy works (injects Referer, may bypass geo blocks).
+        url = proxied;
+      } else {
+        // External proxy can't reach it (non-standard port / IP-blocked, or
+        // the CDN rejects its User-Agent). Route through our own local proxy
+        // instead, which runs on the client's own IP and sends a browser UA +
+        // Referer — exactly what these CDNs require.
+        url = buildLocalProxyUrl(candidate.url, candidate.referer, origin);
+      }
+      out.push({
+        url,
+        title: streamTitle(stream),
+        name: streamName(stream),
+        behaviorHints: {
+          notWebReady: false,
+          bingeGroup: `rojadirecta-${event.id}`,
+        },
+        subtitles: [],
+      });
+    }
+  } catch (e) {
+    const reason = e instanceof Error ? e.message : String(e);
+    error("stream", `${stream.name} (${stream.url}): ${reason}`);
+  }
+  return out;
+}
+
+export async function createStreamsWithExtractor(
+  event: Event,
+  origin: string,
+): Promise<StreamResponse[]> {
+  const proxyBase = proxyOrigin(origin);
+  // Fresh extraction on every request: the upstream sources change
+  // constantly, so we never serve a cached/stale result.
+  const results = await Promise.allSettled(
+    event.streams.map((stream) => extractDirectStream(event, stream, proxyBase)),
+  );
+
+  return results
+    .filter(
+      (r): r is PromiseFulfilledResult<StreamResponse[]> => r.status === "fulfilled",
+    )
+    .flatMap((r) => r.value);
+}
