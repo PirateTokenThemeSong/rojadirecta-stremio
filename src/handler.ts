@@ -47,7 +47,7 @@ function htmlResponse() {
     </style>
   </head>
   <body>
-    <h1>🏟️ Rojadirecta Stremio Addon</h1>
+    <h1>Rojadirecta Stremio Addon</h1>
     <p>Addon for watching live sports streams from <a href="http://www.rojadirecta.eu">rojadirecta.eu</a></p>
 
     <h2>Endpoints</h2>
