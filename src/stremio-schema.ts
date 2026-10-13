@@ -30,10 +30,22 @@ export const BehaviorHintsSchema = z
   .object({
     notWebReady: z.boolean().optional(),
     bingeGroup,
-    proxyHeaders: z.record(z.string(), z.string()).optional(),
-    headers: z.record(z.string(), z.string()).optional(),
-    countryWhitelist: z.array(z.string()).max(50).optional(),
-    countryBlacklist: z.array(z.string()).max(50).optional(),
+    countryWhitelist: z
+      .array(z.string().regex(/^[a-z]{3}$/, "ISO 3166-1 alpha-3 lowercase"))
+      .max(50)
+      .optional(),
+    countryBlacklist: z
+      .array(z.string().regex(/^[a-z]{3}$/, "ISO 3166-1 alpha-3 lowercase"))
+      .max(50)
+      .optional(),
+    proxyHeaders: z
+      .object({
+        request: z.record(z.string(), z.string()).optional(),
+        response: z.record(z.string(), z.string()).optional(),
+      })
+      .strip()
+      .optional(),
+    videoHash: z.string().max(200).optional(),
     videoSize: z.number().optional(),
     filename: z.string().max(200).optional(),
   })
@@ -42,9 +54,17 @@ export const BehaviorHintsSchema = z
 
 export const SubtitleSchema = z
   .object({
+    id: cleanString(100),
     url: httpUrl,
     lang: cleanString(20),
-    id: cleanString(100).optional(),
+    label: cleanString(200).optional(),
+  })
+  .strip();
+
+const ArchiveSourceSchema = z
+  .object({
+    url: httpUrl,
+    bytes: z.number().int().min(0).optional(),
   })
   .strip();
 
@@ -58,7 +78,16 @@ export const StreamSchema = z
       .transform((s) => s.toLowerCase())
       .optional(),
     fileIdx: z.number().int().min(0).optional(),
+    fileMustInclude: z.string().max(200).optional(),
+    nzbUrl: httpUrl.optional(),
+    servers: z.array(z.string().max(500)).max(20).optional(),
+    rarUrls: z.array(ArchiveSourceSchema).max(20).optional(),
+    zipUrls: z.array(ArchiveSourceSchema).max(20).optional(),
+    "7zipUrls": z.array(ArchiveSourceSchema).max(20).optional(),
+    tgzUrls: z.array(ArchiveSourceSchema).max(20).optional(),
+    tarUrls: z.array(ArchiveSourceSchema).max(20).optional(),
     externalUrl: httpUrl.optional(),
+    sources: z.array(z.string().max(500)).max(50).optional(),
     name: cleanString(100).optional().default("Rojadirecta"),
     title: cleanString(200).optional(),
     description: cleanString(500).optional(),
@@ -67,10 +96,21 @@ export const StreamSchema = z
   })
   .strip()
   .superRefine((s, ctx) => {
-    if (!s.url && !s.ytId && !s.infoHash && !s.externalUrl) {
+    if (
+      !s.url &&
+      !s.ytId &&
+      !s.infoHash &&
+      !s.nzbUrl &&
+      !s.externalUrl &&
+      !s.rarUrls &&
+      !s.zipUrls &&
+      !s["7zipUrls"] &&
+      !s.tgzUrls &&
+      !s.tarUrls
+    ) {
       ctx.addIssue({
         code: "custom",
-        message: "stream needs url, ytId, infoHash or externalUrl",
+        message: "stream needs url, ytId, infoHash, nzbUrl, archive urls or externalUrl",
       });
     }
   })
@@ -128,9 +168,12 @@ export function sanitizeStreams(input: unknown[]): ValidatedStream[] {
   for (const item of input) {
     const s = sanitizeStream(item);
     if (!s) continue;
-    const key = (s.url ?? s.externalUrl ?? s.ytId ?? s.infoHash ?? JSON.stringify(s)) as
-      | string
-      | undefined;
+    const key = (s.url ??
+      s.externalUrl ??
+      s.ytId ??
+      s.infoHash ??
+      s.nzbUrl ??
+      JSON.stringify(s)) as string | undefined;
     if (!key || seen.has(key)) continue;
     seen.add(key);
     out.push(s);

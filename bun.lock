@@ -5,6 +5,7 @@
     "": {
       "name": "rojadirecta-stremio",
       "dependencies": {
+        "@stremio-addon/zod": "^1.1.0",
         "cheerio": "^1.2.0",
         "dotenv": "^17.4.2",
         "zod": "^4.6.7",
@@ -18,6 +19,12 @@
     },
   },
   "packages": {
+    "@standard-schema/spec": ["@standard-schema/spec@1.1.0", "", {}, "sha512-l2aFy5jALhniG5HgqrD6jXLi/rUWrKvqN/qJx6yoJsgKhblVd+iqqU4RCXavm/jPityDo5TCvKMnpjKnOriy0w=="],
+
+    "@stremio-addon/sdk": ["@stremio-addon/sdk@1.1.0", "", { "dependencies": { "@standard-schema/spec": "^1.0.0", "path-to-regexp": "^8.3.0" } }, "sha512-ebVBshZBCiO8t8MbuwsbouKQnMxAg7XwPBXf2Qova6S75JE4fw9u5xCJzRXx4c/xa/L4jJm4e4RxoLN36V+oFw=="],
+
+    "@stremio-addon/zod": ["@stremio-addon/zod@1.1.0", "", { "dependencies": { "@stremio-addon/sdk": "^1.1.0" }, "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" } }, "sha512-aZgRQyfhgaWEYyIx5oo6ay4ArbJ61I1zGvwdr/u39DrZXyvI7AQlRVfzhAaqyYkeyp7Vp+9kBLzTcFN9UbHz7Q=="],
+
     "@types/bun": ["@types/bun@1.4.0", "", { "dependencies": { "bun-types": "1.4.0" } }, "sha512-K+lZULY23vRgK/CfTjFIV+tyifaNdSMlPh9j+6mQ/cLfpOznLyAuzgV/JQysyECpkBQLVMSyvjlr2fBUSA9wFQ=="],
 
     "@types/node": ["@types/node@26.2.0", "", { "dependencies": { "undici-types": "~8.3.0" } }, "sha512-5IviulTZeRNp2vAJ514cc/HUlY5nZ9fCbq9DMyC52BrhFZACo3nI0R7qBxhQmo/d27NFe96ur/b7Wwxklda+kg=="],
@@ -99,6 +106,8 @@
     "parse5-htmlparser2-tree-adapter": ["parse5-htmlparser2-tree-adapter@7.1.0", "", { "dependencies": { "domhandler": "^5.0.3", "parse5": "^7.0.0" } }, "sha512-ruw5xyKs6lrpo9x9rCZqZZnIUntICjQAd0Wsmp396Ul9lN/h+ifgVV1x1gZHi8euej6wTfpqX8j+BFQxF0NS/g=="],
 
     "parse5-parser-stream": ["parse5-parser-stream@7.1.2", "", { "dependencies": { "parse5": "^7.0.0" } }, "sha512-JyeQc9iwFLn5TbvvqACIF/VXG6abODeB3Fwmv/TGdLk2LfbWkaySGY72at4+Ty7EkPZj854u4CrICqNk2qIbow=="],
+
+    "path-to-regexp": ["path-to-regexp@8.4.2", "", {}, "sha512-qRcuIdP69NPm4qbACK+aDogI5CBDMi1jKe0ry5rSQJz8JVLsC7jV8XpiJjGRLLol3N+R5ihGYcrPLTno6pAdBA=="],
 
     "safer-buffer": ["safer-buffer@2.1.2", "", {}, "sha512-YZo3K82SD7Riyi0E1EQPojLz7kpepnSQI9IyPbHHg1XXXevb5dJI7tpyN2ADxGcQbHG7vcyRHk0cbwqcQriUtg=="],
 
