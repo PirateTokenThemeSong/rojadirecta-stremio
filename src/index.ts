@@ -1,10 +1,11 @@
 import { serve } from "bun";
 import { handleRequest } from "./handler.ts";
 
-const PORT = 7000;
+const PORT = Number(process.env.PORT ?? 7000);
 
 const server = serve({
   port: PORT,
+  hostname: "0.0.0.0",
   fetch: handleRequest,
 });
 

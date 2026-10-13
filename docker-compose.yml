@@ -1,0 +1,10 @@
+services:
+  rojadirecta-stremio:
+    image: ghcr.io/rojadirecta-stremio/rojadirecta-stremio:latest
+    pull_policy: always
+    container_name: rojadirecta-stremio
+    ports:
+      - "7000:7000"
+    environment:
+      PORT: 7000
+    restart: unless-stopped
