@@ -1,6 +1,7 @@
 import { proxyStream } from "./proxy.ts";
 import { buildLocalProxyUrl } from "./localProxy.ts";
 import { extractStream, isStreamLive, type ExtractedStream } from "./extractors.ts";
+import { sanitizeStreams, type ValidatedStream } from "./stremio-schema.ts";
 import { error, info } from "./logger.ts";
 import { PUBLIC_URL } from "./config.ts";
 import type { Event, Stream } from "./types.ts";
@@ -16,7 +17,7 @@ function proxyOrigin(reqOrigin: string): string {
   return reqOrigin;
 }
 
-interface StreamResponse {
+interface RawStream {
   url: string;
   title: string;
   name: string;
@@ -24,7 +25,6 @@ interface StreamResponse {
     notWebReady: boolean;
     bingeGroup: string;
   };
-  subtitles: [];
 }
 
 export function createMeta(event: Event) {
@@ -32,22 +32,24 @@ export function createMeta(event: Event) {
     id: event.id,
     type: "tv",
     name: event.name,
-    sport: event.sport,
     poster: `https://www.rojadirecta.eu/static/roja.jpg`,
     background: "https://www.rojadirecta.eu/static/logo.gif",
     logo: "https://www.rojadirecta.eu/static/roja.jpg",
-    description: `${event.sport} - ${event.name} - ${new Date(event.time).toLocaleTimeString()}`,
+    description: `${event.sport} - ${event.name} - ${event.time}`,
     releaseInfo: event.time,
     genres: [event.sport],
   };
 }
 
 function streamTitle(stream: Stream): string {
-  return `${langShortcodeToFlag(stream.language)} (${stream.quality}kbps)`;
+  const q = (stream.quality || "").trim();
+  const flag = langShortcodeToFlag(stream.language);
+  return q ? `${flag} (${q}kbps)` : flag;
 }
 
 function streamName(stream: Stream): string {
-  return stream.name;
+  const n = (stream.name || "").replace(/[\u0000-\u001F\u007F]/g, " ").trim().slice(0, 100);
+  return n || "Rojadirecta";
 }
 
 function langShortcodeToFlag(lang: string): string {
@@ -96,8 +98,8 @@ async function extractDirectStream(
   event: Event,
   stream: Stream,
   origin: string,
-): Promise<StreamResponse[]> {
-  const out: StreamResponse[] = [];
+): Promise<RawStream[]> {
+  const out: RawStream[] = [];
   try {
     const extracted = await extractStream(stream.url);
 
@@ -132,7 +134,6 @@ async function extractDirectStream(
           notWebReady: false,
           bingeGroup: `rojadirecta-${event.id}`,
         },
-        subtitles: [],
       });
     }
   } catch (e) {
@@ -145,7 +146,7 @@ async function extractDirectStream(
 export async function createStreamsWithExtractor(
   event: Event,
   origin: string,
-): Promise<StreamResponse[]> {
+): Promise<ValidatedStream[]> {
   const proxyBase = proxyOrigin(origin);
   // Fresh extraction on every request: the upstream sources change
   // constantly, so we never serve a cached/stale result.
@@ -153,9 +154,13 @@ export async function createStreamsWithExtractor(
     event.streams.map((stream) => extractDirectStream(event, stream, proxyBase)),
   );
 
-  return results
+  const raw = results
     .filter(
-      (r): r is PromiseFulfilledResult<StreamResponse[]> => r.status === "fulfilled",
+      (r): r is PromiseFulfilledResult<RawStream[]> => r.status === "fulfilled",
     )
     .flatMap((r) => r.value);
+  // Enforce the Stremio streams schema: drop anything without a valid
+  // http(s) url, strip unknown keys, sanitize bingeGroup, omit empty
+  // subtitles. Guarantees `{ streams: [...] }` is always valid.
+  return sanitizeStreams(raw);
 }

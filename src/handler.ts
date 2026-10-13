@@ -1,6 +1,7 @@
 import { manifest } from "./manifest.ts";
 import { getEvents } from "./rojadirecta.ts";
 import { createMeta, createStreamsWithExtractor } from "./converters.ts";
+import { sanitizeMeta, sanitizeStreams } from "./stremio-schema.ts";
 import { handleLocalProxy } from "./localProxy.ts";
 import { logRequest, info, corsHeaders } from "./logger.ts";
 import type { Event } from "./types.ts";
@@ -77,17 +78,16 @@ async function handleStream(req: Request, startTime: number, id: string) {
   const event = events.find((e: Event) => e.id === id);
 
   if (!event) {
-    logRequest(req, startTime, 404);
-    return jsonResponse({ streams: [] }, { status: 404 });
+    logRequest(req, startTime, 200);
+    return jsonResponse({ streams: [] });
   }
 
   const origin = new URL(req.url).origin;
-  const streams = await createStreamsWithExtractor(event, origin);
+  const streams = sanitizeStreams(await createStreamsWithExtractor(event, origin));
   info(
     "stream",
     `${event.name} (${event.id}): ${streams.length}/${event.streams.length} direct`,
   );
-  console.log(streams);
   logRequest(req, startTime, 200);
   return jsonResponse({ streams });
 }
@@ -99,8 +99,8 @@ async function handleCatalog(
   extra: Record<string, string>,
 ) {
   if (catalogId !== "rojadirecta_live") {
-    logRequest(req, startTime, 404);
-    return jsonResponse({ metas: [] }, { status: 404 });
+    logRequest(req, startTime, 200);
+    return jsonResponse({ metas: [] });
   }
 
   const events = await getEvents();
@@ -120,7 +120,11 @@ async function handleCatalog(
   }
 
   logRequest(req, startTime, 200);
-  return jsonResponse({ metas: filtered.map(createMeta) });
+  const metas = filtered
+    .map(createMeta)
+    .map(sanitizeMeta)
+    .filter((m): m is Record<string, unknown> => m !== null);
+  return jsonResponse({ metas });
 }
 
 async function handleMeta(req: Request, startTime: number, id: string) {
@@ -128,12 +132,13 @@ async function handleMeta(req: Request, startTime: number, id: string) {
   const event = events.find((e: Event) => e.id === id);
 
   if (!event) {
-    logRequest(req, startTime, 404);
-    return jsonResponse({ meta: null }, { status: 404 });
+    logRequest(req, startTime, 200);
+    return jsonResponse({ meta: null });
   }
 
+  const meta = sanitizeMeta(createMeta(event));
   logRequest(req, startTime, 200);
-  return jsonResponse({ meta: createMeta(event) });
+  return jsonResponse({ meta: meta ?? null });
 }
 
 export async function handleRequest(req: Request): Promise<Response> {
