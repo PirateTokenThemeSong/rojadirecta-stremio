@@ -1,10 +1,16 @@
 services:
   rojadirecta-stremio:
-    image: ghcr.io/rojadirecta-stremio/rojadirecta-stremio:latest
+    image: ghcr.io/letruxux/rojadirecta-stremio:latest
     pull_policy: always
     container_name: rojadirecta-stremio
     ports:
       - "7000:7000"
     environment:
       PORT: 7000
+      # Optional overrides (compose reads them from the local .env).
+      ROJADIRECTA_URL: ${ROJADIRECTA_URL:-http://www.rojadirecta.eu/}
+      PROXY_URL: ${PROXY_URL:-}
+      PROXY_PASSWORD: ${PROXY_PASSWORD:-}
+      PUBLIC_URL: ${PUBLIC_URL:-}
+      CACHE_TTL: ${CACHE_TTL:-300000}
     restart: unless-stopped
