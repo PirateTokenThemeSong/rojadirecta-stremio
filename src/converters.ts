@@ -1,5 +1,6 @@
 import { proxyStream } from "./proxy.ts";
 import { buildLocalProxyUrl } from "./localProxy.ts";
+import { resolveArtwork } from "./posters.ts";
 import { extractStream, isStreamLive, type ExtractedStream } from "./extractors.ts";
 import { sanitizeStreams, type ValidatedStream } from "./stremio-schema.ts";
 import { error, info } from "./logger.ts";
@@ -12,7 +13,7 @@ import type { Event, Stream } from "./types.ts";
 //    at a host that device can actually reach, over HTTPS.
 //  - Otherwise mirror the scheme/host the addon request arrived on (this is the
 //    host Stremio already proved it can talk to for manifest/catalog).
-function proxyOrigin(reqOrigin: string): string {
+export function proxyOrigin(reqOrigin: string): string {
   if (PUBLIC_URL) return PUBLIC_URL.replace(/\/+$/, "");
   return reqOrigin;
 }
@@ -27,16 +28,50 @@ interface RawStream {
   };
 }
 
-export function createMeta(event: Event) {
+function romeTime(d: Date): string {
+  return new Intl.DateTimeFormat("it-IT", {
+    timeZone: "Europe/Rome",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(d);
+}
+
+// rojadirecta's startDate has no timezone and is already Central European
+// wall time (Spain/Italy share CET), so it is shown as-is. Only an explicit
+// offset (Z/+02:00) needs converting to Europe/Rome.
+export function kickoffLabel(time: string): string | undefined {
+  if (!time) return undefined;
+  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2})?(Z|[+-]\d{2}:?\d{2})?$/.exec(
+    time,
+  );
+  if (m) {
+    if (!m[6]) return `${m[4]}:${m[5]}`;
+    const d = new Date(time);
+    return Number.isNaN(d.getTime()) ? `${m[4]}:${m[5]}` : romeTime(d);
+  }
+  const d = new Date(time);
+  return Number.isNaN(d.getTime()) ? undefined : romeTime(d);
+}
+
+export async function createMeta(event: Event, origin: string) {
+  // Artwork: match poster / team logo / competition logo, re-rendered and
+  // watermarked by our own /art endpoint (see artwork.ts + posters.ts).
+  const art = await resolveArtwork(event);
+  const poster = art.posterPath
+    ? `${origin}/art/poster/${art.posterPath}`
+    : `${origin}/art/placeholder`;
+  const kickoff = kickoffLabel(event.time);
   return {
     id: event.id,
     type: "tv",
     name: event.name,
-    poster: `https://www.rojadirecta.eu/static/roja.jpg`,
-    background: "https://www.rojadirecta.eu/static/logo.gif",
-    logo: "https://www.rojadirecta.eu/static/roja.jpg",
-    description: `${event.sport} - ${event.name} - ${event.time}`,
-    releaseInfo: event.time,
+    poster,
+    posterShape: "landscape" as const,
+    background: poster,
+    logo: art.logoPath ? `${origin}/art/logo/${art.logoPath}` : undefined,
+    description: [event.sport, event.name, kickoff].filter(Boolean).join(" - "),
+    releaseInfo: kickoff,
     genres: [event.sport],
   };
 }

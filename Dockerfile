@@ -7,6 +7,7 @@ RUN bun install --frozen-lockfile --production
 
 # Copy source
 COPY src ./src
+COPY assets ./assets
 COPY tsconfig.json ./
 
 # Run as non-root

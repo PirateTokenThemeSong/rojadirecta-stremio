@@ -1,8 +1,9 @@
 import { manifest } from "./manifest.ts";
 import { getEvents } from "./rojadirecta.ts";
-import { createMeta, createStreamsWithExtractor } from "./converters.ts";
+import { createMeta, createStreamsWithExtractor, proxyOrigin } from "./converters.ts";
 import { sanitizeMeta, sanitizeStreams } from "./stremio-schema.ts";
 import { handleLocalProxy } from "./localProxy.ts";
+import { handleArt } from "./artwork.ts";
 import { logRequest, info, corsHeaders } from "./logger.ts";
 import type { Event } from "./types.ts";
 
@@ -105,7 +106,6 @@ async function handleCatalog(
 
   const events = await getEvents();
   let filtered = events;
-
   const sport = extra.sport?.toLowerCase();
   if (sport) {
     filtered = filtered.filter((e) => e.sport.toLowerCase().includes(sport));
@@ -120,10 +120,12 @@ async function handleCatalog(
   }
 
   logRequest(req, startTime, 200);
-  const metas = filtered
-    .map(createMeta)
-    .map(sanitizeMeta)
-    .filter((m): m is Record<string, unknown> => m !== null);
+  const origin = proxyOrigin(new URL(req.url).origin);
+  const metas = (
+    await Promise.all(
+      filtered.map(async (event) => sanitizeMeta(await createMeta(event, origin))),
+    )
+  ).filter((m): m is Record<string, unknown> => m !== null);
   return jsonResponse({ metas });
 }
 
@@ -136,7 +138,9 @@ async function handleMeta(req: Request, startTime: number, id: string) {
     return jsonResponse({ meta: null });
   }
 
-  const meta = sanitizeMeta(createMeta(event));
+  const meta = sanitizeMeta(
+    await createMeta(event, proxyOrigin(new URL(req.url).origin)),
+  );
   logRequest(req, startTime, 200);
   return jsonResponse({ meta: meta ?? null });
 }
@@ -154,6 +158,10 @@ export async function handleRequest(req: Request): Promise<Response> {
   }
 
   const { path, url } = normalizePath(req);
+
+  if (path.startsWith("/art/")) {
+    return handleArt(path);
+  }
 
   if (path === "/manifest") return handleManifest(req, startTime);
 

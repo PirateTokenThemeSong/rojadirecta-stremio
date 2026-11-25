@@ -20,9 +20,47 @@ async function fetchRojadirecta(): Promise<string> {
       },
       signal: controller.signal,
     });
-    return await response.text();
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    return decodeHtml(bytes, response.headers.get("content-type") ?? "");
   } finally {
     clearTimeout(timer);
+  }
+}
+
+// rojadirecta serves iso-8859-1 (see <meta charset>) but without a charset in
+// the Content-Type header, so `response.text()` would decode the bytes as
+// UTF-8 and turn "Atlético" into "Atl�tico". Sniff the charset instead.
+function decodeHtml(bytes: Uint8Array, contentType: string): string {
+  let charset = /charset=["']?([\w-]+)/i.exec(contentType)?.[1];
+  if (!charset) {
+    // Latin-1 is a byte-preserving view, safe to sniff the <meta> tag with.
+    const head = new TextDecoder("windows-1252").decode(bytes.subarray(0, 4096));
+    charset = /charset=["']?([\w-]+)/i.exec(head)?.[1];
+  }
+  try {
+    return new TextDecoder((charset ?? "utf-8") as "utf-8").decode(bytes);
+  } catch {
+    return new TextDecoder().decode(bytes);
+  }
+}
+
+
+// rojadirecta mixes encodings in one latin-1 document: event names are
+// latin-1 ("Atlético") while menu labels are UTF-8 ("FÃºbtol").
+// After decoding the page as windows-1252, re-decode runs that are valid
+// UTF-8 so both families come out right.
+function repairMojibake(text: string): string {
+  if (!text) return text;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (code > 0xff) return text;
+  }
+  if (!/[ÂÃ]/.test(text)) return text;
+  try {
+    const bytes = Uint8Array.from(text, (c) => c.charCodeAt(0) & 0xff);
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return text;
   }
 }
 
@@ -41,7 +79,7 @@ function parseEvents(html: string): Event[] {
       ? sportMatch[1]?.trim() ?? ""
       : $event.find(".en").first().text().trim() ||
         $event.find(".es").first().text().trim();
-    sport = sport
+    sport = repairMojibake(sport)
       .replace("FútbolFootball", "Football")
       .replace("TenisTennis", "Tennis")
       .replace("Fútbol americanoAmerican football", "American football")
@@ -52,7 +90,7 @@ function parseEvents(html: string): Event[] {
       .replace("CríquetCricket", "Cricket")
       .replace("AutomovilismoMotor Sport", "Motor Sport");
 
-    const name = $event.find('[itemprop="name"]').text().trim();
+    const name = repairMojibake($event.find('[itemprop="name"]').text().trim());
 
     if (!name) return;
 

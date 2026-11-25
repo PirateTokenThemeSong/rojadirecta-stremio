@@ -18,6 +18,7 @@
     "@stremio-addon/zod": "^1.1.0",
     "cheerio": "^1.2.0",
     "dotenv": "^17.4.2",
+    "jimp": "^2.2.0",
     "zod": "^4.6.7"
   }
 }

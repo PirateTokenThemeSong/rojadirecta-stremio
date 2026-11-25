@@ -142,6 +142,7 @@ export const MetaSchema = z
     type: cleanString(20),
     name: cleanString(200),
     poster: httpUrl.optional(),
+    posterShape: z.enum(["square", "landscape", "portrait"]).optional(),
     background: httpUrl.optional(),
     logo: httpUrl.optional(),
     description: cleanString(1000).optional(),
