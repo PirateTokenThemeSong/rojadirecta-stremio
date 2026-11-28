@@ -22,7 +22,7 @@ interface RawStream {
   url: string;
   title: string;
   name: string;
-  behaviorHints: {
+  behaviorHints?: {
     notWebReady: boolean;
     bingeGroup: string;
   };
@@ -42,9 +42,10 @@ function romeTime(d: Date): string {
 // offset (Z/+02:00) needs converting to Europe/Rome.
 export function kickoffLabel(time: string): string | undefined {
   if (!time) return undefined;
-  const m = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2})?(Z|[+-]\d{2}:?\d{2})?$/.exec(
-    time,
-  );
+  const m =
+    /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::\d{2})?(Z|[+-]\d{2}:?\d{2})?$/.exec(
+      time,
+    );
   if (m) {
     if (!m[6]) return `${m[4]}:${m[5]}`;
     const d = new Date(time);
@@ -83,7 +84,10 @@ function streamTitle(stream: Stream): string {
 }
 
 function streamName(stream: Stream): string {
-  const n = (stream.name || "").replace(/[\u0000-\u001F\u007F]/g, " ").trim().slice(0, 100);
+  const n = (stream.name || "")
+    .replace(/[\u0000-\u001F\u007F]/g, " ")
+    .trim()
+    .slice(0, 100);
   return n || "Rojadirecta";
 }
 
@@ -165,10 +169,6 @@ async function extractDirectStream(
         url,
         title: streamTitle(stream),
         name: streamName(stream),
-        behaviorHints: {
-          notWebReady: false,
-          bingeGroup: `rojadirecta-${event.id}`,
-        },
       });
     }
   } catch (e) {
@@ -190,9 +190,7 @@ export async function createStreamsWithExtractor(
   );
 
   const raw = results
-    .filter(
-      (r): r is PromiseFulfilledResult<RawStream[]> => r.status === "fulfilled",
-    )
+    .filter((r): r is PromiseFulfilledResult<RawStream[]> => r.status === "fulfilled")
     .flatMap((r) => r.value);
   // Enforce the Stremio streams schema: drop anything without a valid
   // http(s) url, strip unknown keys, sanitize bingeGroup, omit empty
