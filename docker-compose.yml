@@ -1,6 +1,6 @@
 services:
   rojadirecta-stremio:
-    image: ghcr.io/letruxux/rojadirecta-stremio:latest
+    image: ghcr.io/piratetokenthemesong/rojadirecta-stremio:latest
     pull_policy: always
     container_name: rojadirecta-stremio
     ports:

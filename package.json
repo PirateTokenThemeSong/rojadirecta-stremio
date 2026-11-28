@@ -6,7 +6,7 @@
   "scripts": {
     "start": "bun run src/index.ts",
     "dev": "bun --watch run src/index.ts",
-    "docker:build-push": "docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/letruxux/rojadirecta-stremio:latest --push ."
+    "docker:build-push": "docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/piratetokenthemesong/rojadirecta-stremio:latest --push ."
   },
   "devDependencies": {
     "@types/bun": "latest"
