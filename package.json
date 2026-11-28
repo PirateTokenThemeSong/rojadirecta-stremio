@@ -1,18 +1,43 @@
 {
   "name": "rojadirecta-stremio",
+  "version": "0.1.0",
+  "description": "Self-hosted Stremio addon for live football from rojadirecta.eu",
   "module": "src/index.ts",
   "type": "module",
   "private": true,
+  "license": "MIT",
+  "author": "Pirate Token",
+  "homepage": "https://github.com/PirateTokenThemeSong/rojadirecta-stremio#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PirateTokenThemeSong/rojadirecta-stremio.git"
+  },
+  "bugs": {
+    "url": "https://github.com/PirateTokenThemeSong/rojadirecta-stremio/issues"
+  },
+  "keywords": [
+    "stremio",
+    "stremio-addon",
+    "live-sports",
+    "football",
+    "serie-a",
+    "hls",
+    "bun",
+    "typescript",
+    "docker",
+    "self-hosted"
+  ],
   "scripts": {
     "start": "bun run src/index.ts",
     "dev": "bun --watch run src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "brand": "bun run scripts/brand.ts",
+    "docker:build": "docker build -t rojadirecta-stremio:dev .",
     "docker:build-push": "docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/piratetokenthemesong/rojadirecta-stremio:latest --push ."
   },
   "devDependencies": {
-    "@types/bun": "latest"
-  },
-  "peerDependencies": {
-    "typescript": "^7"
+    "@types/bun": "latest",
+    "typescript": "^7.0.2"
   },
   "dependencies": {
     "@stremio-addon/zod": "^1.1.0",

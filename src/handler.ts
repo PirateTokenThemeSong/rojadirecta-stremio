@@ -1,4 +1,4 @@
-import { manifest } from "./manifest.ts";
+import { buildManifest } from "./manifest.ts";
 import { getEvents } from "./rojadirecta.ts";
 import { createMeta, createStreamsWithExtractor, proxyOrigin } from "./converters.ts";
 import { sanitizeMeta, sanitizeStreams } from "./stremio-schema.ts";
@@ -36,42 +36,64 @@ function jsonResponse(body: unknown, init: ResponseInit = {}) {
   });
 }
 
-function htmlResponse() {
+const REPO_URL = "https://github.com/PirateTokenThemeSong/rojadirecta-stremio";
+
+function htmlResponse(origin: string, addonUrl: string) {
   const html = `
   <!DOCTYPE html>
-  <html>
+  <html lang="en">
   <head>
-    <title>Rojadirecta Stremio Addon</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Rojadirecta — Stremio addon</title>
     <style>
-      body { font-family: sans-serif; max-width: 600px; margin: 50px auto; padding: 20px; }
-      h1 { color: #D20808; }
-      .endpoint { background: #f5f5f5; padding: 10px; margin: 10px 0; border-radius: 4px; font-family: monospace; }
+      :root { color-scheme: dark; }
+      body { margin: 0; min-height: 100vh; display: grid; place-items: center;
+             background: #0e0e10; color: #e8e8ea;
+             font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
+      main { max-width: 640px; padding: 40px 24px; }
+      img { display: block; width: 100%; max-width: 420px; border-radius: 10px; margin: 0 0 24px; }
+      h1 { font-size: 1.5rem; margin: 0 0 4px; }
+      p.lead { color: #9a9aa2; margin: 0 0 24px; }
+      h2 { font-size: 0.8rem; text-transform: uppercase; letter-spacing: .08em;
+           color: #9a9aa2; margin: 28px 0 8px; }
+      code, .endpoint { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.85rem; }
+      .endpoint { background: #17171a; border: 1px solid #26262b; border-radius: 6px;
+                  padding: 8px 10px; margin: 6px 0; }
+      a { color: #ff5a5a; }
+      .addon { background: #17171a; border: 1px solid #26262b; border-left: 3px solid #d20808;
+               border-radius: 6px; padding: 12px 14px; word-break: break-all; }
     </style>
   </head>
   <body>
-    <h1>Rojadirecta Stremio Addon</h1>
-    <p>Addon for watching live sports streams from <a href="http://www.rojadirecta.eu">rojadirecta.eu</a></p>
+    <main>
+      <img src="${origin}/art/brand" alt="Rojadirecta">
+      <h1>Rojadirecta</h1>
+      <p class="lead">Live sport from rojadirecta.eu, inside Stremio.</p>
 
-    <h2>Endpoints</h2>
-    <div class="endpoint">GET /manifest.json</div>
-    <div class="endpoint">GET /stream/:type/:id</div>
-    <div class="endpoint">GET /catalog/:type/:id</div>
-    <div class="endpoint">GET /meta/:type/:id</div>
+      <h2>Add to Stremio</h2>
+      <div class="addon"><code>${addonUrl}/manifest.json</code></div>
+      <p>Paste that URL in Stremio → Addons → Install from URL.</p>
 
-    <h2>Installation</h2>
-    <p>Add this URL to Stremio: <code>http://localhost:7000/manifest.json</code></p>
-    <p>For remote access, use your public IP or tunnel (ngrok, cloudflare tunnel, etc.)</p>
+      <h2>Endpoints</h2>
+      <div class="endpoint">GET /manifest.json</div>
+      <div class="endpoint">GET /catalog/tv/rojadirecta_live.json</div>
+      <div class="endpoint">GET /meta/tv/rj:&lt;id&gt;.json</div>
+      <div class="endpoint">GET /stream/tv/rj:&lt;id&gt;.json</div>
+
+      <p>Docs and self-hosting: <a href="${REPO_URL}">${REPO_URL.replace("https://", "")}</a></p>
+    </main>
   </body>
   </html>
   `;
   return new Response(html, {
-    headers: { "Content-Type": "text/html", ...corsHeaders },
+    headers: { "Content-Type": "text/html; charset=utf-8", ...corsHeaders },
   });
 }
 
 async function handleManifest(req: Request, startTime: number) {
   logRequest(req, startTime, 200);
-  return jsonResponse(manifest);
+  return jsonResponse(buildManifest(proxyOrigin(new URL(req.url).origin)));
 }
 
 async function handleStream(req: Request, startTime: number, id: string) {
@@ -183,7 +205,8 @@ export async function handleRequest(req: Request): Promise<Response> {
 
   if (path === "/" || path === "/index.html") {
     logRequest(req, startTime, 200);
-    return htmlResponse();
+    const origin = new URL(req.url).origin;
+    return htmlResponse(origin, proxyOrigin(origin));
   }
 
   logRequest(req, startTime, 404);

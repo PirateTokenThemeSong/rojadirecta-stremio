@@ -1,35 +1,35 @@
-export const manifest = {
-  id: "org.rojadirecta.stremio",
-  version: "1.0.0",
-  name: "Rojadirecta",
-  description: "Watch live sports streams from rojadirecta.eu",
-  resources: ["stream", "catalog", "meta"],
-  types: ["tv"],
-  catalogs: [
-    {
-      type: "tv",
-      id: "rojadirecta_live",
-      name: "Live Sports",
-      extra: [
-        {
-          name: "sport",
-          isRequired: false,
-          options: [
-            "Football",
-            "Basketball",
-            "Tennis",
-            "Cycling",
-            "American football",
-            "Motorsport",
-            "Other",
-          ],
-        },
-        { name: "search", isRequired: false },
-      ],
-    },
-  ],
-  idPrefixes: ["rj:"],
-  contactEmail: "",
-  logo: "https://www.rojadirecta.eu/static/roja.jpg",
-  background: "https://www.rojadirecta.eu/static/logo.gif",
-};
+export const VERSION = "0.1.0";
+
+export const ADDON_ID = "org.rojadirecta.stremio";
+
+/**
+ * Stremio needs absolute URLs for the addon artwork, so the manifest is built
+ * per request from the origin the addon was reached on (unless PUBLIC_URL is
+ * set — that only affects stream URLs, see converters.ts).
+ */
+export function buildManifest(origin: string) {
+  return {
+    id: ADDON_ID,
+    version: VERSION,
+    name: "Rojadirecta",
+    description:
+      "Live sport from rojadirecta.eu in Stremio: football first, with match posters and kick-off times.",
+    logo: `${origin}/art/brand`,
+    background: `${origin}/art/brand`,
+    resources: ["stream", "catalog", "meta"],
+    types: ["tv"],
+    catalogs: [
+      {
+        type: "tv",
+        id: "rojadirecta_live",
+        name: "Live Football",
+        extra: [
+          { name: "sport", isRequired: false, options: ["Football"] },
+          { name: "search", isRequired: false },
+        ],
+      },
+    ],
+    idPrefixes: ["rj:"],
+    behaviorHints: { configurable: false },
+  };
+}

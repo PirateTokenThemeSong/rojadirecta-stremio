@@ -1,6 +1,10 @@
 node_modules
 .git
+.github
 .vscode
+docs
+brand
+scripts
 dist
 out
 coverage
@@ -10,3 +14,6 @@ coverage
 Dockerfile
 .dockerignore
 docker-compose*.yml
+README.md
+AGENTS.md
+LICENSE

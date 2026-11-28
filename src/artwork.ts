@@ -210,9 +210,23 @@ async function imageResponse(data: Uint8Array, contentType: string): Promise<Res
  * GET /art/poster/<repo path>   → watermarked 16:9 JPEG poster
  * GET /art/placeholder          → generic watermarked card
  * GET /art/logo/<repo path>     → original PNG (team/competition logo)
+ * GET /art/brand                → addon logo/banner (manifest artwork)
  */
 export async function handleArt(pathname: string): Promise<Response> {
   const sub = pathname.slice("/art/".length);
+
+  if (sub === "brand") {
+    const key = "brand";
+    const cached = cache.get(key);
+    if (cached) return imageResponse(cached, "image/png");
+    try {
+      const file = await readFile(new URL("../assets/brand.png", import.meta.url));
+      return imageResponse(remember(key, new Uint8Array(file)), "image/png");
+    } catch (e) {
+      error("art", `brand unavailable: ${e instanceof Error ? e.message : e}`);
+      return imageResponse(await remember("placeholder", await renderPlaceholder()), "image/jpeg");
+    }
+  }
 
   if (sub === "placeholder") {
     const key = "placeholder";
