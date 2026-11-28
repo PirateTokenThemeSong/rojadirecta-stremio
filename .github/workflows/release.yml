@@ -39,8 +39,11 @@ jobs:
       - uses: docker/login-action@v4
         with:
           registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          # GHCR_TOKEN (optional secret): a token with `write:packages` for the
+          # account that owns the image. Needed while the GHCR package is not
+          # linked to this repository; GITHUB_TOKEN is used otherwise.
+          username: ${{ secrets.GHCR_USER || github.actor }}
+          password: ${{ secrets.GHCR_TOKEN || secrets.GITHUB_TOKEN }}
 
       - id: meta
         uses: docker/metadata-action@v6
