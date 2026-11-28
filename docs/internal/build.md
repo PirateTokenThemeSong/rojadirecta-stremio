@@ -78,6 +78,12 @@ Bump the version in **two** places before tagging — they must match the tag:
 `package.json` and `src/manifest.ts` (`VERSION`, which is what Stremio shows and
 uses to detect addon updates).
 
+The image push authenticates with the `GHCR_TOKEN` + `GHCR_USER` repository
+secrets (a token with `write:packages`). It is needed because the GHCR package
+was created outside Actions and is not linked to this repository, so the
+workflow's `GITHUB_TOKEN` is refused with `permission_denied: read_package`.
+Rotate or drop the secret once the package is linked to the repo.
+
 `.github/workflows/ci.yml` typechecks and builds the image on every push and PR.
 
 ## Deploying
