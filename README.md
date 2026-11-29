@@ -4,12 +4,13 @@
 
 <h1 align="center">rojadirecta-stremio</h1>
 
-<p align="center">Live football from rojadirecta, inside Stremio.</p>
+<p align="center">Live football from rojadirecta, inside Stremio or Nuvio.</p>
 
-A self-hosted Stremio addon that turns the [rojadirecta.eu](http://www.rojadirecta.eu/)
+A self-hosted addon that turns the [rojadirecta.eu](http://www.rojadirecta.eu/)
 live listing into a browsable catalog: today's matches as poster cards, kick-off
 times in `Europe/Rome`, and one stream entry per source that actually plays.
-No accounts, no database — one container, one port.
+Works in Stremio and Nuvio from the same manifest URL. No accounts, no database
+— one container, one port.
 
 ## What it does
 
@@ -34,7 +35,8 @@ docker compose up -d
 ```
 
 Then in Stremio: **Addons → Install from URL** →
-`http://localhost:7000/manifest.json`.
+`http://localhost:7000/manifest.json`. In Nuvio: **Settings → Content &
+Discovery → Addons**, same URL.
 
 Self-hosting on a NAS or a Pi? Point Stremio at that host, or set `PUBLIC_URL`
 if the client needs to reach the addon from outside your LAN.
@@ -51,8 +53,9 @@ if the client needs to reach the addon from outside your LAN.
 
 ## Status
 
-**v0.1.0** — football only, HLS-first, no TLS of its own (put a reverse proxy in
-front if it is exposed). Unofficial: it indexes public links from rojadirecta.eu,
-hosts no video, and ships no channels. Artwork belongs to its respective owners
-(rojadirecta wordmark, the logo repository); the catalog uses event IDs that the
-site regenerates, so a match opened after a refresh can come back empty.
+**v0.1.1** — football only, HLS-first, no TLS of its own (put a reverse proxy in
+front if it is exposed). Stremio and Nuvio share one protocol-conformant API.
+Unofficial: it indexes public links from rojadirecta.eu, hosts no video, and
+ships no channels. Artwork belongs to its respective owners (rojadirecta
+wordmark, the logo repository); the catalog uses event IDs that the site
+regenerates, so a match opened after a refresh can come back empty.

@@ -3,6 +3,7 @@ import { buildLocalProxyUrl } from "./localProxy.ts";
 import { resolveArtwork } from "./posters.ts";
 import { extractStream, isStreamLive, type ExtractedStream } from "./extractors.ts";
 import { sanitizeStreams, type ValidatedStream } from "./stremio-schema.ts";
+import { CONTENT_TYPE } from "./manifest.ts";
 import { error, info } from "./logger.ts";
 import { PUBLIC_URL } from "./config.ts";
 import type { Event, Stream } from "./types.ts";
@@ -22,10 +23,6 @@ interface RawStream {
   url: string;
   title: string;
   name: string;
-  behaviorHints?: {
-    notWebReady: boolean;
-    bingeGroup: string;
-  };
 }
 
 function romeTime(d: Date): string {
@@ -55,6 +52,10 @@ export function kickoffLabel(time: string): string | undefined {
   return Number.isNaN(d.getTime()) ? undefined : romeTime(d);
 }
 
+// One shape for both the catalog item and the meta: Stremio's Meta Preview is
+// a subset of its Meta Object and Nuvio reads the same keys in both parser
+// paths, so the grid and the details page stay identical. `stremio-schema.ts`
+// prunes anything outside the Stremio ∩ Nuvio intersection.
 export async function createMeta(event: Event, origin: string) {
   // Artwork: match poster / team logo / competition logo, re-rendered and
   // watermarked by our own /art endpoint (see artwork.ts + posters.ts).
@@ -65,9 +66,10 @@ export async function createMeta(event: Event, origin: string) {
   const kickoff = kickoffLabel(event.time);
   return {
     id: event.id,
-    type: "tv",
+    type: CONTENT_TYPE,
     name: event.name,
     poster,
+    // Our posters are 1280x720, i.e. 1:1.77 — `landscape` in both protocols.
     posterShape: "landscape" as const,
     background: poster,
     logo: art.logoPath ? `${origin}/art/logo/${art.logoPath}` : undefined,
@@ -192,8 +194,8 @@ export async function createStreamsWithExtractor(
   const raw = results
     .filter((r): r is PromiseFulfilledResult<RawStream[]> => r.status === "fulfilled")
     .flatMap((r) => r.value);
-  // Enforce the Stremio streams schema: drop anything without a valid
-  // http(s) url, strip unknown keys, sanitize bingeGroup, omit empty
-  // subtitles. Guarantees `{ streams: [...] }` is always valid.
+  // Enforce the Stremio ∩ Nuvio stream schema here, once: drop anything without
+  // a valid http(s) url, prune fields no client reads, drop duplicate URLs.
+  // Guarantees `{ streams: [...] }` is always valid for both clients.
   return sanitizeStreams(raw);
 }

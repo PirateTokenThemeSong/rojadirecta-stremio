@@ -7,7 +7,7 @@ docker logs -f rojadirecta-stremio
 # DEBUG=true for per-stream extraction detail
 ```
 
-## Stremio says the addon could not be installed
+## Stremio or Nuvio says the addon could not be installed
 
 `curl http://<host>:7000/manifest.json` must return JSON. If it does not:
 
@@ -17,7 +17,11 @@ docker logs -f rojadirecta-stremio
   `/manifest.json`, `/catalog/...`, `/stream/...`, `/art/...`;
 - `PUBLIC_URL` is set to a host the client cannot resolve. Manifest and stream
   URLs are absolute, so a wrong value breaks installation and playback while
-  the server itself is fine.
+  the server itself is fine;
+- the client validates the response strictly. `bun run check:protocol
+  http://<host>:7000` re-checks a live instance against both protocols
+  (Stremio's canonical zod schemas and Nuvio's parser rules) and names the
+  field that is wrong.
 
 ## The catalog is empty
 
@@ -64,7 +68,11 @@ Artwork comes from
 - `/art/placeholder` returning 404 means the container was built without
   `assets/` (the Dockerfile copies it; a home-made image may not);
 - posters are cached in memory (300 entries) and by the client for a week. A
-  fixed/renamed artwork path needs a new path or a client cache clear.
+  fixed/renamed artwork path needs a new path or a client cache clear;
+- the addon *icon* is missing when the addon is reached on a bare IP or
+  `localhost`. Stremio validates `logo` as a hostname URL and rejects those, so
+  it is omitted instead of risking the whole manifest — put a domain in front
+  and it comes back.
 
 ## The container is `unhealthy`
 

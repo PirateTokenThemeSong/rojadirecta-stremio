@@ -20,7 +20,7 @@ caches are two in-memory maps (listing, artwork).
 | File | Role |
 |---|---|
 | `src/index.ts` | Bun server, port, `idleTimeout: 120` (extraction takes 30–60 s) |
-| `src/handler.ts` | Routing, landing page, catalog/meta/stream handlers, CORS |
+| `src/handler.ts` | Routing (per-segment id decoding, extras querystring), landing page, catalog/meta/stream handlers, CORS, `Cache-Control` |
 | `src/manifest.ts` | Manifest + addon version, built per request for absolute artwork URLs |
 | `src/rojadirecta.ts` | Listing fetch, charset sniffing, `parseEvents`, football filter, 5 min cache |
 | `src/converters.ts` | `Event` → Stremio meta/streams, kick-off label, proxy selection |
@@ -29,8 +29,9 @@ caches are two in-memory maps (listing, artwork).
 | `src/localProxy.ts` | `/proxy/local`: playlist rewriting, UA/Referer/Range forwarding |
 | `src/posters.ts` | Team/competition/sport → artwork path in the logo repo |
 | `src/artwork.ts` | `/art/*` renderer: 1280×720 JPEG, watermark, 300-entry cache |
-| `src/stremio-schema.ts` | Zod schemas; every meta/stream is sanitized before it leaves |
+| `src/stremio-schema.ts` | The Stremio ∩ Nuvio field set; every item is sanitized and re-checked against `@stremio-addon/zod` |
 | `src/logger.ts` | CORS headers, leveled logs, request log line |
+| `scripts/check-protocol.ts` | Live protocol-conformance check for both clients (`bun run check:protocol`) |
 
 ## Listing scrape
 
@@ -49,9 +50,10 @@ Two things are less obvious than they look:
   `american football`. The catalog advertises a single sport because of it.
 
 Event ids are the site's own CSS classes and change whenever it re-renders the
-table: an id from a stale catalog is simply not found, and `/stream` answers
-`{ streams: [] }`. That is a known trade-off, not a bug to "fix" casually —
-stable ids would need a hash of name + kick-off and a re-lookup heuristic.
+table: an id from a stale catalog is simply not found — `/stream` answers
+`{ streams: [] }` and `/meta` answers 404. That is a known trade-off, not a bug
+to "fix" casually — stable ids would need a hash of name + kick-off and a
+re-lookup heuristic.
 
 ## Stream pipeline
 
@@ -93,3 +95,45 @@ is over the 50 MB CDN limit and un-cached files answer 403 there.
 No scraping bypass, no custom player, no transcoding. If the upstream CDN
 refuses both the server and the client IP, the match has no stream. Keep that
 honest in the UI instead of adding retry loops.
+
+## Protocol compatibility
+
+The same endpoints answer **Stremio** and **Nuvio**, so every response has to be
+legal in both protocols at once:
+
+- Stremio — [protocol.md](https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md)
+  and the canonical zod schemas in `@stremio-addon/zod` (that is what a strict
+  Stremio-side validator enforces, and it rejects `meta: null`);
+- Nuvio — [addon protocol](https://nuvio.tv/docs/addon-protocol) and its parser
+  code (`AddonManifestParser`, `HomeCatalogParser`, `MetaDetailsParser`,
+  `StreamParser` in `tapframe/NuvioMobile`).
+
+`src/stremio-schema.ts` therefore describes the **intersection**, and nothing
+else ever leaves the addon:
+
+| Area | Rule |
+|---|---|
+| content type | `tv` only: manifest `types`, catalog items and meta |
+| `resources` | plain strings; manifest-level `types` + `idPrefixes` (`rj:`) apply to them |
+| catalog extras | objects; only `search` and `skip` are declared (both clients send those), and `skip` is honoured by slicing the listing |
+| catalog item / meta | `id`, `type`, `name`, `poster` non-empty; optional `posterShape` (`landscape`), `background`, `logo`, `description`, `releaseInfo`, `genres` — no other keys |
+| stream | `url`, `name`, `title` only; one entry per live source, deduped by URL |
+| missing event | `/stream` → `{ streams: [] }`, `/catalog` → `{ metas: [] }`, `/meta` → **404** (never `meta: null`) |
+| headers | `Access-Control-Allow-Origin: *` on every response including errors and artwork (Nuvio requires it), plus `Cache-Control` (`no-store` for streams, 60 s catalog/meta, 300 s manifest) |
+| ids | each path segment is decoded on its own, so Nuvio's `rj%3A123` and Stremio's `rj:123` resolve to the same event; the extras segment is parsed as a query string, so `search=a&skip=100` keeps both keys |
+
+Two deliberate quirks:
+
+- **`logo` is dropped on IP/`localhost` origins.** Stremio's canonical `logo`
+  field is `z.httpUrl()`, which requires a hostname and rejects bare IPs and
+  `localhost` — exactly what a self-hosted addon is usually reached on. Losing a
+  decorative field beats having a strict validator reject the manifest or a
+  whole catalog response. `poster` and `background` are plain strings in both
+  protocols and are always sent.
+- **Streams carry no `notWebReady`/`proxyHeaders` hints.** Playback goes through
+  the external relay or `/proxy/local`, which injects UA/`Referer` itself, so no
+  client-side header hint is needed.
+
+`bun run check:protocol <base-url>` validates a live instance against all of
+this: the canonical Stremio schemas on every response, the Nuvio rules on every
+field, CORS everywhere, and the paging / search / encoded-id / 404 cases.

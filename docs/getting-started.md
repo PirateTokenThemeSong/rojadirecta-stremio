@@ -1,7 +1,7 @@
 # Getting started
 
-You need something to run the addon (Docker, or Bun directly) and Stremio on the
-device you watch on.
+You need something to run the addon (Docker, or Bun directly) and Stremio or
+Nuvio on the device you watch on.
 
 ## Run it
 
@@ -49,17 +49,31 @@ Requires Bun 1.4+. There is no build step — Bun runs the TypeScript directly.
 If Stremio runs on another device, replace `localhost` with the address that
 device can reach — see below.
 
+## Install in Nuvio
+
+Nuvio reads the same manifest:
+
+1. Open Nuvio → **Settings → Content & Discovery → Addons** (or, on
+   [nuvio.tv](https://nuvio.tv), **Account → Addons**).
+2. Paste `http://localhost:7000/manifest.json`.
+3. **Live Football** appears on Home; the Search screen queries it too, because
+   the catalog declares the `search` extra.
+
 ## Use it
 
-- **Catalog** — one card per match: poster, kick-off time (Europe/Rome), sport
-  and competition. The catalog search filters by team name; `sport=Football`
-  narrows it.
+- **Catalog** — one card per match: poster, kick-off time (Europe/Rome), and a
+  description with the sport and the match name. The catalog declares `search`
+  (team or sport, accent- and case-insensitive) and `skip` (paging): both
+  Stremio and Nuvio use them.
 - **Streams** — open a match and pick a source. Each entry is labelled with the
   language flag and the source bitrate when the site advertises one; the
   addon already dropped the ones that did not play at request time.
 - **First open is slow.** Streams are extracted on demand (the site rotates the
   player iframes constantly), so a match can take 10–40 s the first time.
   Catalogs are cached for 5 minutes; artwork is cached and served `immutable`.
+- **Stale ids.** rojadirecta regenerates event ids on every listing refresh: a
+  match opened from an old catalog answers with no streams (streams) or a 404
+  (details page). Reload the catalog and open it again.
 
 ## From another device (phone, TV, another PC)
 
@@ -81,7 +95,7 @@ set; otherwise they mirror the host used to reach the addon.
 docker compose pull && docker compose up -d
 ```
 
-Stremio caches manifests and catalogs: reopen the addon, or remove and reinstall
-it, if a fresh deploy does not show up.
+Stremio and Nuvio cache manifests and catalogs: reopen the addon, or remove and
+reinstall it, if a fresh deploy does not show up.
 
 → Next: [Configuration](configuration.md)

@@ -1,193 +1,242 @@
 import { z } from "zod";
-import { warn } from "./logger.ts";
+import {
+  manifestSchema,
+  metaDetailSchema,
+  metaPreviewSchema,
+  streamSchema,
+} from "@stremio-addon/zod";
+import { error, warn } from "./logger.ts";
 
-// Zod schemas for the Stremio addon protocol:
-// https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/api/responses/stream.md
+// Every response has to be valid for *both* clients at once:
+//   Stremio  https://github.com/Stremio/stremio-addon-sdk/blob/master/docs/protocol.md
+//   Nuvio    https://nuvio.tv/docs/addon-protocol
+//
+// So the shapes below are the **intersection** of the two protocols: only
+// fields both clients read and document, nothing else. On top of that, each
+// item is re-checked against `@stremio-addon/zod` (the canonical Stremio
+// schemas), which is what a strict Stremio-side validator uses.
+//
+// Nuvio is the stricter of the two about *required* values: `id`, `type` and
+// `name` must be non-empty on every meta/catalog item, `type` must be one of
+// movie/series/channel/tv, `meta` must be an object (never `null`) and every
+// stream needs a playable `url`. Those rules are encoded here, and whole live
+// responses are checked end-to-end by `scripts/check-protocol.ts`.
 
-function isHttpUrl(v: string): boolean {
-  if (v.length === 0 || v.length > 2048) return false;
+export {
+  catalogResponseSchema,
+  manifestSchema,
+  metaPreviewSchema,
+  metaResponseSchema,
+  streamResponseSchema,
+} from "@stremio-addon/zod";
+
+const MAX_URL = 2048;
+
+// Both protocols restrict `type` to this enum. Anything else is a bug on our
+// side and is dropped instead of being handed to a client.
+const CONTENT_TYPES = ["movie", "series", "channel", "tv"] as const;
+const POSTER_SHAPES = ["poster", "square", "landscape"] as const;
+
+function isHttpUrl(value: string): boolean {
+  if (value.length === 0 || value.length > MAX_URL) return false;
   try {
-    const u = new URL(v);
-    return u.protocol === "http:" || u.protocol === "https:";
+    const url = new URL(value);
+    return url.protocol === "http:" || url.protocol === "https:";
   } catch {
     return false;
   }
 }
 
-const cleanString = (max: number) =>
+// Labels come out of scraped HTML: strip control characters, collapse runs of
+// whitespace (Stremio renders them raw) and cap the length.
+function clean(value: string, max: number): string {
+  return value
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
+const label = (max: number) => z.string().transform((value) => clean(value, max));
+
+const requiredLabel = (max: number) =>
+  label(max).refine((value) => value.length > 0, { message: "empty string" });
+
+// An optional string that disappears when it sanitizes down to nothing, so we
+// never emit `""` (Nuvio skips blank values, Stremio renders an empty label).
+const optionalLabel = (max: number) =>
   z
     .string()
-    .transform((s) => s.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max))
-    .refine((s) => s.length > 0, { message: "empty string" });
+    .nullish()
+    .transform((value) => {
+      const cleaned = value === null || value === undefined ? "" : clean(value, max);
+      return cleaned.length > 0 ? cleaned : undefined;
+    });
 
-const httpUrl = z.string().max(2048).refine(isHttpUrl, { message: "not http(s) url" });
+const httpUrl = z.string().max(MAX_URL).refine(isHttpUrl, { message: "not an http(s) url" });
 
-const bingeGroup = cleanString(100).transform((s) =>
-  s.replace(/[^a-zA-Z0-9_-]/g, "-").replace(/-+/g, "-"),
-);
+// Stremio's canonical `logo` field is a `z.httpUrl()`, which is stricter than
+// "parses as a URL": the host must look like a hostname, so an IP address or
+// `localhost` is rejected. Self-hosted addons are often reached on exactly
+// that, and one rejected field would fail a strict validator on the whole
+// response — so artwork URLs are *dropped* rather than allowed to invalidate
+// the item, while `poster` (a plain string in both protocols) is always kept.
+const strictHttpUrl = z.httpUrl();
 
-export const BehaviorHintsSchema = z
-  .object({
-    notWebReady: z.boolean().optional(),
-    bingeGroup,
-    countryWhitelist: z
-      .array(z.string().regex(/^[a-z]{3}$/, "ISO 3166-1 alpha-3 lowercase"))
-      .max(50)
-      .optional(),
-    countryBlacklist: z
-      .array(z.string().regex(/^[a-z]{3}$/, "ISO 3166-1 alpha-3 lowercase"))
-      .max(50)
-      .optional(),
-    proxyHeaders: z
-      .object({
-        request: z.record(z.string(), z.string()).optional(),
-        response: z.record(z.string(), z.string()).optional(),
-      })
-      .strip()
-      .optional(),
-    videoHash: z.string().max(200).optional(),
-    videoSize: z.number().optional(),
-    filename: z.string().max(200).optional(),
-  })
-  .partial()
-  .strip();
-
-export const SubtitleSchema = z
-  .object({
-    id: cleanString(100),
-    url: httpUrl,
-    lang: cleanString(20),
-    label: cleanString(200).optional(),
-  })
-  .strip();
-
-const ArchiveSourceSchema = z
-  .object({
-    url: httpUrl,
-    bytes: z.number().int().min(0).optional(),
-  })
-  .strip();
-
-export const StreamSchema = z
-  .object({
-    url: httpUrl.optional(),
-    ytId: z.string().min(1).max(100).optional(),
-    infoHash: z
-      .string()
-      .regex(/^[a-f0-9]{40}$/i, "infoHash must be 40 hex chars")
-      .transform((s) => s.toLowerCase())
-      .optional(),
-    fileIdx: z.number().int().min(0).optional(),
-    fileMustInclude: z.string().max(200).optional(),
-    nzbUrl: httpUrl.optional(),
-    servers: z.array(z.string().max(500)).max(20).optional(),
-    rarUrls: z.array(ArchiveSourceSchema).max(20).optional(),
-    zipUrls: z.array(ArchiveSourceSchema).max(20).optional(),
-    "7zipUrls": z.array(ArchiveSourceSchema).max(20).optional(),
-    tgzUrls: z.array(ArchiveSourceSchema).max(20).optional(),
-    tarUrls: z.array(ArchiveSourceSchema).max(20).optional(),
-    externalUrl: httpUrl.optional(),
-    sources: z.array(z.string().max(500)).max(50).optional(),
-    name: cleanString(100).optional().default("Rojadirecta"),
-    title: cleanString(200).optional(),
-    description: cleanString(500).optional(),
-    behaviorHints: BehaviorHintsSchema.optional(),
-    subtitles: z.array(SubtitleSchema).max(20).optional(),
-  })
-  .strip()
-  .superRefine((s, ctx) => {
-    if (
-      !s.url &&
-      !s.ytId &&
-      !s.infoHash &&
-      !s.nzbUrl &&
-      !s.externalUrl &&
-      !s.rarUrls &&
-      !s.zipUrls &&
-      !s["7zipUrls"] &&
-      !s.tgzUrls &&
-      !s.tarUrls
-    ) {
-      ctx.addIssue({
-        code: "custom",
-        message: "stream needs url, ytId, infoHash, nzbUrl, archive urls or externalUrl",
-      });
-    }
-  })
-  .transform((s) => {
-    const out = { ...s } as Record<string, unknown>;
-    // Omit empty subtitles — some clients reject `"subtitles": []`.
-    if (Array.isArray(out.subtitles) && (out.subtitles as unknown[]).length === 0) {
-      delete out.subtitles;
-    }
-    if (!out.title) out.title = out.name;
-    return out;
+const optionalHttpUrl = z
+  .string()
+  .nullish()
+  .transform((value) => {
+    const trimmed = (value ?? "").trim();
+    return isHttpUrl(trimmed) ? trimmed : undefined;
   });
 
-export type ValidatedStream = z.infer<typeof StreamSchema>;
+const optionalStrictHttpUrl = optionalHttpUrl.transform((value) =>
+  value !== undefined && strictHttpUrl.safeParse(value).success ? value : undefined,
+);
 
-export const StreamsResponseSchema = z.object({
-  // Fault-tolerant: each element is validated individually so one bad
-  // stream is dropped while the rest are kept. Never use a plain
-  // z.array(StreamSchema) here — a single invalid item would fail the
-  // whole response and Stremio would get zero streams.
-  streams: z
-    .array(z.unknown())
-    .transform((items) => sanitizeStreams(items)),
-});
+/** True when a URL is safe to ship in a field both protocols validate strictly. */
+export function isStrictAddonUrl(value: string): boolean {
+  return strictHttpUrl.safeParse(value).success;
+}
 
-export const MetaSchema = z
+/**
+ * A catalog item *and* a meta, on purpose: both clients accept the same field
+ * set for the two (Stremio's Meta Preview is a subset of its Meta Object, and
+ * Nuvio reads the same keys in both parsers), so one schema keeps the catalog
+ * and the details page identical.
+ */
+export const ItemSchema = z
   .object({
-    id: cleanString(100),
-    type: cleanString(20),
-    name: cleanString(200),
-    poster: httpUrl.optional(),
-    posterShape: z.enum(["square", "landscape", "portrait"]).optional(),
-    background: httpUrl.optional(),
-    logo: httpUrl.optional(),
-    description: cleanString(1000).optional(),
-    releaseInfo: cleanString(100).optional(),
-    genres: z.array(z.string().max(50)).max(10).optional(),
+    id: requiredLabel(200),
+    type: z.enum(CONTENT_TYPES),
+    name: requiredLabel(200),
+    // Required for catalog items by the Stremio docs and always set by
+    // converters.ts (`/art/placeholder` is the last-resort fallback).
+    poster: httpUrl,
+    posterShape: z.enum(POSTER_SHAPES).optional(),
+    background: optionalHttpUrl,
+    logo: optionalStrictHttpUrl,
+    description: optionalLabel(1000),
+    releaseInfo: optionalLabel(100),
+    genres: z
+      .array(requiredLabel(50))
+      .max(12)
+      .transform((genres) => (genres.length > 0 ? genres : undefined))
+      .optional(),
   })
   .strip();
+
+/**
+ * A stream. This addon only ever hands out `url` (the playable HLS URL), so
+ * torrent/nzb/archive/YouTube fields are deliberately absent: they would be
+ * dropped by every client anyway, and Nuvio ignores unknown keys silently.
+ */
+export const StreamSchema = z
+  .object({
+    url: httpUrl,
+    // Short label (both clients show it as the source name).
+    name: requiredLabel(100),
+    // Detail line; Nuvio falls back to `title` when `description` is missing,
+    // and `description` is only Stremio-owned, so `title` is what we send.
+    title: optionalLabel(200),
+  })
+  .strip()
+  .transform((stream) => (stream.title ? stream : { ...stream, title: stream.name }));
+
+export type ValidatedItem = z.infer<typeof ItemSchema>;
+export type ValidatedStream = z.infer<typeof StreamSchema>;
+
+function firstIssue(issues: readonly { path: readonly PropertyKey[]; message: string }[]): string {
+  const issue = issues[0];
+  if (!issue) return "unknown error";
+  const path = issue.path.map(String).join(".");
+  return path ? `${path}: ${issue.message}` : issue.message;
+}
+
+/**
+ * Validate the manifest shape (Stremio's canonical manifest schema) so a typo
+ * in manifest.ts can never reach a client. Reported once per request; the
+ * manifest is still served, a missing manifest breaks installation entirely.
+ */
+export function validateManifest(manifest: unknown): boolean {
+  const parsed = manifestSchema.safeParse(manifest);
+  if (parsed.success) return true;
+  error("schema", `manifest does not match the Stremio schema: ${firstIssue(parsed.error.issues)}`);
+  return false;
+}
+
+/** Validate one catalog item (Stremio's Meta Preview shape). */
+function catalogItem(input: unknown): ValidatedItem | null {
+  const parsed = ItemSchema.safeParse(input);
+  if (!parsed.success) {
+    warn("schema", `dropping invalid catalog item: ${firstIssue(parsed.error.issues)}`);
+    return null;
+  }
+  const canonical = metaPreviewSchema.safeParse(parsed.data);
+  if (!canonical.success) {
+    warn("schema", `dropping catalog item, Stremio disagrees: ${firstIssue(canonical.error.issues)}`);
+    return null;
+  }
+  return parsed.data;
+}
+
+/** Sanitize a catalog list: one bad item is dropped, the rest are kept. */
+export function sanitizeCatalogItems(input: unknown[]): ValidatedItem[] {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set<string>();
+  const items: ValidatedItem[] = [];
+  for (const entry of input) {
+    const item = catalogItem(entry);
+    if (!item) continue;
+    // Nuvio de-duplicates catalog items by id anyway; do it once, here.
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    items.push(item);
+  }
+  return items;
+}
+
+/** Validate one meta (Stremio's Meta Object shape, a superset of Meta Preview). */
+export function sanitizeMeta(input: unknown): ValidatedItem | null {
+  const parsed = ItemSchema.safeParse(input);
+  if (!parsed.success) {
+    warn("schema", `invalid meta: ${firstIssue(parsed.error.issues)}`);
+    return null;
+  }
+  const canonical = metaDetailSchema.safeParse(parsed.data);
+  if (!canonical.success) {
+    warn("schema", `meta rejected by the Stremio schema: ${firstIssue(canonical.error.issues)}`);
+    return null;
+  }
+  return parsed.data;
+}
 
 /** Validate one stream, returning null (and warning) if it must be dropped. */
 export function sanitizeStream(input: unknown): ValidatedStream | null {
   const parsed = StreamSchema.safeParse(input);
   if (!parsed.success) {
-    warn("schema", `dropping invalid stream: ${parsed.error.issues[0]?.message}`);
+    warn("schema", `dropping invalid stream: ${firstIssue(parsed.error.issues)}`);
     return null;
   }
-  return parsed.data as ValidatedStream;
+  if (!streamSchema.safeParse(parsed.data).success) {
+    warn("schema", "dropping stream, Stremio disagrees with the sanitized shape");
+    return null;
+  }
+  return parsed.data;
 }
 
-/** Filter + dedupe a stream list so the response is always schema-valid. */
+/** Filter + dedupe a stream list so `{ streams: [...] }` is always valid. */
 export function sanitizeStreams(input: unknown[]): ValidatedStream[] {
   if (!Array.isArray(input)) return [];
   const seen = new Set<string>();
-  const out: ValidatedStream[] = [];
-  for (const item of input) {
-    const s = sanitizeStream(item);
-    if (!s) continue;
-    const key = (s.url ??
-      s.externalUrl ??
-      s.ytId ??
-      s.infoHash ??
-      s.nzbUrl ??
-      JSON.stringify(s)) as string | undefined;
-    if (!key || seen.has(key)) continue;
-    seen.add(key);
-    out.push(s);
+  const streams: ValidatedStream[] = [];
+  for (const entry of input) {
+    const stream = sanitizeStream(entry);
+    if (!stream) continue;
+    if (seen.has(stream.url)) continue;
+    seen.add(stream.url);
+    streams.push(stream);
   }
-  return out;
-}
-
-/** Validate one catalog meta, returning null if it must be dropped. */
-export function sanitizeMeta(input: unknown): Record<string, unknown> | null {
-  const parsed = MetaSchema.safeParse(input);
-  if (!parsed.success) {
-    warn("schema", `dropping invalid meta: ${parsed.error.issues[0]?.message}`);
-    return null;
-  }
-  return parsed.data as Record<string, unknown>;
+  return streams;
 }

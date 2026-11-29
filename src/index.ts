@@ -13,6 +13,6 @@ const server = serve({
   fetch: handleRequest,
 });
 
-console.log(`🏟️ Rojadirecta Stremio Addon running on http://localhost:${server.port}`);
+console.log(`🏟️ Rojadirecta addon running on http://localhost:${server.port}`);
 console.log(`📋 Manifest: http://localhost:${server.port}/manifest.json`);
-console.log(`📺 Add to Stremio: http://localhost:${server.port}/manifest.json`);
+console.log(`📺 Add to Stremio or Nuvio: http://localhost:${server.port}/manifest.json`);

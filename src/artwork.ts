@@ -205,6 +205,14 @@ async function imageResponse(data: Uint8Array, contentType: string): Promise<Res
   });
 }
 
+// Artwork misses are part of the protocol too: they need CORS, otherwise a web
+// client reports a network error instead of a missing image.
+function artNotFound(): Response {
+  return new Response("Not Found", {
+    status: 404,
+    headers: { "Cache-Control": "no-store", ...corsHeaders },
+  });
+}
 
 /**
  * GET /art/poster/<repo path>   → watermarked 16:9 JPEG poster
@@ -239,7 +247,7 @@ export async function handleArt(pathname: string): Promise<Response> {
   const slash = sub.indexOf("/");
   const kind = slash === -1 ? sub : sub.slice(0, slash);
   const repoPath = slash === -1 ? "" : sub.slice(slash + 1);
-  if (!safeRepoPath(repoPath)) return new Response("Not Found", { status: 404 });
+  if (!safeRepoPath(repoPath)) return artNotFound();
 
   if (kind === "logo") {
     // Small, transparency-preserving passthrough (Stremio overlays it).
@@ -250,7 +258,7 @@ export async function handleArt(pathname: string): Promise<Response> {
     if (pending) {
       const data = await pending;
       if (data) return imageResponse(data, contentTypeFor(data, repoPath));
-      return new Response("Not Found", { status: 404 });
+      return artNotFound();
     }
     const promise = (async () => {
       try {
@@ -265,11 +273,11 @@ export async function handleArt(pathname: string): Promise<Response> {
     })().finally(() => inFlight.delete(key));
     inFlight.set(key, promise);
     const data = await promise;
-    if (!data) return new Response("Not Found", { status: 404 });
+    if (!data) return artNotFound();
     return imageResponse(data, contentTypeFor(data, repoPath));
   }
 
-  if (kind !== "poster") return new Response("Not Found", { status: 404 });
+  if (kind !== "poster") return artNotFound();
 
   const key = `poster:${repoPath}`;
   const cached = cache.get(key);

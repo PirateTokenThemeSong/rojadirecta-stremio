@@ -20,7 +20,14 @@ bun run dev                   # watch mode
 PORT=7100 bun run start       # another port
 DEBUG=true bun run start      # verbose extraction logs
 bunx tsc --noEmit             # typecheck (the only "test" this repo has)
+bun run check:protocol        # Stremio + Nuvio conformance, against a running instance
 ```
+
+`check:protocol` defaults to `http://127.0.0.1:7000`; pass a base URL to point it
+elsewhere (`bun run check:protocol https://roja.example.dev`), or set
+`CHECK_STREAMS=0` to skip the slow stream crawl. It reports every failure, so
+run it after touching `manifest.ts`, `handler.ts`, `converters.ts` or
+`stremio-schema.ts`.
 
 Smoke test by hand — all four should answer:
 
@@ -29,6 +36,9 @@ curl -s localhost:7000/manifest.json
 curl -s localhost:7000/catalog/tv/rojadirecta_live.json | head -c 300
 curl -sI localhost:7000/art/placeholder
 curl -s localhost:7000/art/brand -o /dev/null -w '%{http_code}\n'
+# encoded id (how Nuvio asks) and path extras (how both clients page)
+curl -s 'localhost:7000/meta/tv/rj%3A2.json'
+curl -s 'localhost:7000/catalog/tv/rojadirecta_live/search=roma&skip=0.json'
 ```
 
 `/stream/tv/rj:<id>.json` needs a live event id from the catalog — it is the

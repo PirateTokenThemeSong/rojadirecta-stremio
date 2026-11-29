@@ -1,7 +1,10 @@
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
+  // The addon protocol is GET-only (plus HEAD/OPTIONS preflight).
+  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Range",
+  // Players fetch /proxy/local and artwork cross-origin with Range requests.
+  "Access-Control-Expose-Headers": "Content-Length, Content-Range, Accept-Ranges",
 };
 
 const DEBUG = Bun.env.DEBUG === "1" || Bun.env.DEBUG === "true";

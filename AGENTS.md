@@ -51,12 +51,15 @@ caches only. Football is the only sport currently scraped, on purpose.
 bun install
 bunx tsc --noEmit                  # typecheck
 bun run start                      # then curl /manifest.json, /catalog/..., /art/*
+bun run check:protocol             # Stremio + Nuvio schema check, live instance
 docker build -t rojadirecta-stremio:dev .
 ```
 
 There are no unit tests: verify against the live site. Extraction and artwork
 are network paths — check `/catalog` (parser), a `/stream` for one live event
 (extraction + proxy) and `/art/poster/SerieA/inter_vs_genoa.png` (artwork).
+`check:protocol` covers the wire format for both clients (Stremio's canonical
+zod schemas + Nuvio's parser rules); run it whenever a response shape changes.
 
 ## Workflow
 

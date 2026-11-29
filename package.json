@@ -1,6 +1,6 @@
 {
   "name": "rojadirecta-stremio",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Self-hosted Stremio addon for live football from rojadirecta.eu",
   "module": "src/index.ts",
   "type": "module",
@@ -31,6 +31,7 @@
     "start": "bun run src/index.ts",
     "dev": "bun --watch run src/index.ts",
     "typecheck": "tsc --noEmit",
+    "check:protocol": "bun run scripts/check-protocol.ts",
     "brand": "bun run scripts/brand.ts",
     "docker:build": "docker build -t rojadirecta-stremio:dev .",
     "docker:build-push": "docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/piratetokenthemesong/rojadirecta-stremio:latest --push ."
