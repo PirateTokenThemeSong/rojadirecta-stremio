@@ -58,15 +58,21 @@ re-lookup heuristic.
 ## Stream pipeline
 
 1. `extractStream(sourceUrl)` crawls up to 3 levels deep (embed → player → api)
-   inside a 15 s budget, following JS redirects and decoding base64/escaped
-   iframes, and collects `m3u8`/`mpd`/`mp4` candidates.
-2. `isStreamLive(url)` fetches the candidate (6 s timeout) and keeps only
-   playlists that actually answer — expired tokens are dropped here, not in the
-   player.
+   inside a 15 s budget, following JS redirects, decoding base64/escaped iframes,
+   and assembling playlists the player builds at runtime from the query string
+   (`const src = '/' + s + '/index.m3u8'`), and collects `m3u8`/`mpd`/`mp4`
+   candidates. A page that 403s the desktop Chrome UA is retried once as macOS —
+   some WAFs behind these embeds only gate on that one string.
+2. `isStreamLive(url, referer, userAgent)` fetches the candidate (6 s timeout) and
+   keeps only playlists that actually answer — expired tokens are dropped here,
+   not in the player. It probes with the UA the page was fetched with, because
+   CDNs like the `:8443` HLS hosts mint a token bound to it.
 3. Proxy choice, per candidate: the external relay is fetched once with a 6 s
    timeout. If it answers, the player gets the relay URL (better for geo-blocks);
    otherwise the URL is wrapped in `/proxy/local`, which fetches from the
-   client's address with a browser UA + the page as `Referer`.
+   client's address with the page as `Referer`. That UA is carried through as the
+   `ua` parameter and reused for every child playlist and segment — those tokens
+   are UA-bound, so a hop that switched UA would 403 mid-playback.
 4. `sanitizeStreams()` enforces the Stremio schema and dedupes nothing else —
    each working source is a separate entry, labelled by flag and bitrate.
 

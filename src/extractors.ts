@@ -6,17 +6,29 @@ export interface ExtractedStream {
   title: string;
   isDirect: boolean;
   referer?: string;
+  // UA the page was fetched with. Several token-minting CDNs (8z09jo hosts,
+  // 4n841w hosts) bind the playlist token to it: the same URL answers 200 to
+  // the minting UA and 403 to any other.
+  userAgent?: string;
 }
 
 const FETCH_TIMEOUT = 10000;
 const CRAWL_BUDGET = 15000;
 const MAX_DEPTH = 3;
 
+const BROWSER_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+// A few embed hosts sit behind a WAF that 403s the Windows Chrome UA string
+// but serves the same page to anything else (pandebut.net behind shazysport,
+// dynprayer.net): retry once with a macOS UA before giving up.
+const FALLBACK_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+
 async function fetchHtml(
   url: string,
   referer: string | undefined,
   signal: AbortSignal,
-): Promise<string> {
+): Promise<{ text: string; userAgent: string }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
   // Chain with the parent signal so a budget expiry aborts in-flight fetches.
@@ -24,11 +36,10 @@ async function fetchHtml(
   if (signal.aborted) controller.abort();
   else signal.addEventListener("abort", onParentAbort, { once: true });
 
-  try {
-    const res = await fetch(url, {
+  const get = (userAgent: string) =>
+    fetch(url, {
       headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "User-Agent": userAgent,
         Referer: referer || url,
         Accept:
           "text/html,application/xhtml+xml,application/xml;q=0.9,application/vnd.apple.mpegurl;q=0.8,*/*;q=0.8",
@@ -38,20 +49,30 @@ async function fetchHtml(
       signal: controller.signal,
     });
 
+  try {
+    let userAgent = BROWSER_UA;
+    let res = await get(userAgent);
+    if (res.status === 403) {
+      // Release the rejected body before reusing the connection.
+      await res.body?.cancel();
+      userAgent = FALLBACK_UA;
+      res = await get(userAgent);
+    }
+
     const contentType = res.headers.get("content-type") || "";
     if (
       contentType.includes("mpegurl") ||
       contentType.includes("mpd") ||
       contentType.includes("mp4")
     ) {
-      return `#DIRECT ${url}`;
+      return { text: `#DIRECT ${url}`, userAgent };
     }
 
     const text = await res.text();
     if (text.startsWith("#EXTM3U")) {
-      return `#DIRECT ${url}`;
+      return { text: `#DIRECT ${url}`, userAgent };
     }
-    return text;
+    return { text, userAgent };
   } finally {
     clearTimeout(timer);
     signal.removeEventListener("abort", onParentAbort);
@@ -125,6 +146,80 @@ function decodeBase64Iframes(html: string): string[] {
       if (/^(https?:)?\/\//i.test(decoded)) out.push(decoded);
     } catch {
       /* ignore non-base64 */
+    }
+  }
+  return out;
+}
+
+// Some players build the playlist from a query parameter instead of shipping
+// the literal URL, e.g. dadaplay's player.html?s=streamhd21:
+//   let s = new URLSearchParams(location.search).get('s') || 'owner1';
+//   const src = '/' + s + '/index.m3u8';
+// fetch() never runs that concatenation, so evaluate `+` chains made of string
+// literals and query-bound variables ourselves. Values come from the page URL;
+// literal-only templates (e.g. `/live/index.m3u8`) resolve too.
+function evalConcat(
+  expr: string,
+  vars: Map<string, string>,
+): string | null {
+  let out = "";
+  let i = 0;
+  while (i < expr.length) {
+    const ch = expr[i]!;
+    if (ch === "+" || /\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === "`") {
+      const end = expr.indexOf(ch, i + 1);
+      if (end === -1) return null;
+      const inner = expr.slice(i + 1, end);
+      // Template literals with interpolation would need real evaluation.
+      if (ch === "`" && inner.includes("${")) return null;
+      out += inner;
+      i = end + 1;
+      continue;
+    }
+    const id = /^[A-Za-z_$][\w$]*/.exec(expr.slice(i))?.[0];
+    if (!id || !vars.has(id)) return null;
+    out += vars.get(id)!;
+    i += id.length;
+  }
+  return out || null;
+}
+
+function decodeUrlTemplates(html: string, pageUrl: string): string[] {
+  let search: URLSearchParams;
+  try {
+    search = new URL(pageUrl).searchParams;
+  } catch {
+    return [];
+  }
+
+  // Bind the locals the player reads out of the query string.
+  const vars = new Map<string, string>();
+  const binding =
+    /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*new\s+URLSearchParams\([^;)]*\)\s*\.get\(\s*['"]([\w.-]+)['"]\s*\)\s*(?:\|\|\s*['"]([^'"]*)['"])?/g;
+  for (const m of html.matchAll(binding)) {
+    const [, name, param, fallback] = m;
+    if (name && param) vars.set(name, search.get(param) ?? fallback ?? "");
+  }
+  if (vars.size === 0) return [];
+
+  const out: string[] = [];
+  for (const m of html.matchAll(
+    /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*([^;\n]+)/g,
+  )) {
+    const expr = (m[2] ?? "").trim();
+    // Only bother with expressions that look like a playlist path.
+    if (!/\.(?:m3u8|mp4|mpd)/i.test(expr)) continue;
+    const resolved = evalConcat(expr, vars);
+    if (!resolved) continue;
+    try {
+      const url = new URL(resolved, pageUrl).href;
+      if (!out.includes(url)) out.push(url);
+    } catch {
+      /* ignore malformed url */
     }
   }
   return out;
@@ -258,6 +353,19 @@ export function extractDirectFromHtml(html: string, baseUrl: string): ExtractedS
       } catch {
         /* ignore malformed url */
       }
+    }
+  }
+
+  // 4. Playlist assembled from a query parameter at runtime
+  //    (dadaplay/frame1227's `'/' + s + '/index.m3u8'`).
+  for (const url of decodeUrlTemplates(html, baseUrl)) {
+    if (!streams.some((s) => s.url === url)) {
+      streams.push({
+        url,
+        title: "Extracted Stream",
+        isDirect: true,
+        referer: baseUrl,
+      });
     }
   }
 
@@ -413,9 +521,10 @@ async function crawl(
   if (depth > MAX_DEPTH || signal.aborted) return;
 
   let html: string;
+  let userAgent: string;
   try {
     debug("extract", `fetch ${url} (depth ${depth})`);
-    html = await fetchHtml(url, referer, signal);
+    ({ text: html, userAgent } = await fetchHtml(url, referer, signal));
   } catch (e) {
     // Transient connection errors are expected for many free hosts.
     if (!(e instanceof Error) || e.name !== "AbortError") {
@@ -424,7 +533,10 @@ async function crawl(
     return;
   }
 
-  const found = extractDirectFromHtml(html, url);
+  const found = extractDirectFromHtml(html, url).map((s) => ({
+    ...s,
+    userAgent,
+  }));
   for (const s of found) {
     if (!collected.some((c) => c.url === s.url)) collected.push(s);
   }
@@ -488,15 +600,18 @@ const LIVE_TIMEOUT = 6000;
 // Quick check that an extracted playlist is actually reachable and serves a
 // real stream (not a dead/expired token returning 404). This keeps dead
 // sources out of the results Stremio shows to the user.
-export async function isStreamLive(url: string, referer?: string): Promise<boolean> {
+export async function isStreamLive(
+  url: string,
+  referer?: string,
+  userAgent: string = BROWSER_UA,
+): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), LIVE_TIMEOUT);
   try {
     const res = await fetch(url, {
       method: "GET",
       headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "User-Agent": userAgent,
         Referer: referer || url,
         Accept: "*/*",
       },

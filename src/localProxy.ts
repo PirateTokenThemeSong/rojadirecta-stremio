@@ -3,6 +3,17 @@ import { corsHeaders } from "./logger.ts";
 const BROWSER_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 
+// The client may ask us to present a specific UA (see buildLocalProxyUrl):
+// some CDNs mint the playlist token for the UA that loaded the embed page and
+// answer 403 to anything else. Accept only a plausible UA string so this can't
+// be used to inject arbitrary headers.
+function requestedUserAgent(value: string | null): string {
+  if (!value || value.length > 300) return BROWSER_UA;
+  // Only a printable, plain Mozilla UA string: no control characters, so this
+  // cannot smuggle extra headers into the upstream request.
+  return /^Mozilla\/5\.0 [\x20-\x7E]+$/.test(value) ? value : BROWSER_UA;
+}
+
 function resolve(u: string, base: string): string {
   try {
     return new URL(u, base).href;
@@ -15,9 +26,11 @@ export function buildLocalProxyUrl(
   target: string,
   referer: string | undefined,
   origin: string,
+  userAgent?: string,
 ): string {
   const p = new URLSearchParams({ url: target });
   if (referer) p.set("referer", referer);
+  if (userAgent) p.set("ua", userAgent);
   return `${origin}/proxy/local?${p.toString()}`;
 }
 
@@ -29,6 +42,7 @@ function rewritePlaylist(
   baseUrl: string,
   referer: string | undefined,
   origin: string,
+  userAgent: string,
 ): string {
   return body
     .split(/\r?\n/)
@@ -36,12 +50,13 @@ function rewritePlaylist(
       if (line.startsWith("#")) {
         return line.replace(
           /URI="([^"]*)"/gi,
-          (_m, u) => `URI="${buildLocalProxyUrl(resolve(u, baseUrl), referer, origin)}"`,
+          (_m, u) =>
+            `URI="${buildLocalProxyUrl(resolve(u, baseUrl), referer, origin, userAgent)}"`,
         );
       }
       const t = line.trim();
       if (!t) return line;
-      return buildLocalProxyUrl(resolve(t, baseUrl), referer, origin);
+      return buildLocalProxyUrl(resolve(t, baseUrl), referer, origin, userAgent);
     })
     .join("\n");
 }
@@ -51,6 +66,7 @@ export async function handleLocalProxy(req: Request): Promise<Response> {
     const url = new URL(req.url);
     const target = url.searchParams.get("url");
     const referer = url.searchParams.get("referer") || undefined;
+    const userAgent = requestedUserAgent(url.searchParams.get("ua"));
     const origin = url.origin;
 
     if (!target || !/^https?:\/\//i.test(target)) {
@@ -58,7 +74,7 @@ export async function handleLocalProxy(req: Request): Promise<Response> {
     }
 
     const headers: Record<string, string> = {
-      "User-Agent": BROWSER_UA,
+      "User-Agent": userAgent,
       Accept: "*/*",
     };
     if (referer) headers["Referer"] = referer;
@@ -79,7 +95,7 @@ export async function handleLocalProxy(req: Request): Promise<Response> {
     if (isM3u8) {
       const body = await upstream.text();
       if (body.trimStart().startsWith("#EXTM3U")) {
-        const rewritten = rewritePlaylist(body, target, referer, origin);
+        const rewritten = rewritePlaylist(body, target, referer, origin, userAgent);
         return new Response(rewritten, {
           status: 200,
           headers: {
@@ -89,6 +105,16 @@ export async function handleLocalProxy(req: Request): Promise<Response> {
           },
         });
       }
+      // Not a playlist after all — usually an expired token answered with an
+      // error page. The body is already consumed, so hand back what we read
+      // instead of the locked stream (that used to 500).
+      return new Response(body, {
+        status: upstream.status,
+        headers: {
+          "Content-Type": contentType || "text/plain; charset=utf-8",
+          "Access-Control-Allow-Origin": "*",
+        },
+      });
     }
 
     // Non-playlist (segment / key / binary): stream straight through without

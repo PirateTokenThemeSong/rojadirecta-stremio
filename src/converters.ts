@@ -150,7 +150,11 @@ async function extractDirectStream(
     // available working sources instead of just one. Dead (expired token)
     // playlists are filtered out.
     for (const candidate of direct) {
-      const live = await isStreamLive(candidate.url, candidate.referer);
+      const live = await isStreamLive(
+        candidate.url,
+        candidate.referer,
+        candidate.userAgent,
+      );
       if (!live) {
         info("stream", `skipped dead stream ${candidate.url}`);
         continue;
@@ -165,7 +169,12 @@ async function extractDirectStream(
         // the CDN rejects its User-Agent). Route through our own local proxy
         // instead, which runs on the client's own IP and sends a browser UA +
         // Referer — exactly what these CDNs require.
-        url = buildLocalProxyUrl(candidate.url, candidate.referer, origin);
+        url = buildLocalProxyUrl(
+          candidate.url,
+          candidate.referer,
+          origin,
+          candidate.userAgent,
+        );
       }
       out.push({
         url,
